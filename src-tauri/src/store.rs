@@ -61,6 +61,8 @@ pub struct Settings {
     pub report_windows: Vec<ReportWindow>,
     /// Name for this PC / its worker, shown on every Discord report.
     pub worker_name: String,
+    /// Open automatically (minimized) when Windows starts.
+    pub autostart: bool,
 }
 
 impl Default for Settings {
@@ -77,6 +79,7 @@ impl Default for Settings {
                 ReportWindow { start: "18:00".into(), end: "04:00".into(), worker: String::new() },
             ],
             worker_name: std::env::var("COMPUTERNAME").unwrap_or_default(),
+            autostart: true,
         }
     }
 }

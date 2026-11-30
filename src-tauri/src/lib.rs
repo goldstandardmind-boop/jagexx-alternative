@@ -1,4 +1,5 @@
 mod auth;
+mod autostart;
 mod callback;
 mod clients;
 mod crypto;
@@ -223,6 +224,14 @@ fn set_client_path(state: State<'_, AppState>, key: String, path: Option<String>
     }
     state.save();
     view(&state)
+}
+
+#[tauri::command]
+fn set_autostart(state: State<'_, AppState>, on: bool) -> Result<StateView, String> {
+    autostart::set(on)?;
+    state.store.lock().unwrap().settings.autostart = on;
+    state.save();
+    Ok(view(&state))
 }
 
 #[tauri::command]
@@ -459,6 +468,17 @@ pub fn run() {
                 history: Mutex::new(reports::History::load(&data.join("xp-history.json"))),
                 history_path: data.join("xp-history.json"),
             };
+            // Keep the Windows startup entry in line with the setting (and the
+            // current install path, in case the app was moved or updated).
+            let auto_on = state.store.lock().unwrap().settings.autostart;
+            if let Err(e) = autostart::set(auto_on) {
+                log(&e);
+            }
+            if autostart::launched_at_login() {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.minimize();
+                }
+            }
             app.manage(state);
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -488,6 +508,7 @@ pub fn run() {
             get_hiscores,
             get_gains,
             set_reports,
+            set_autostart,
             send_report_now
         ])
         .run(tauri::generate_context!())

@@ -1,6 +1,6 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { FolderOpen, RotateCcw, X } from "lucide-react";
-import type { AppState, ClientInfo, Settings } from "../api";
+import { api, errorText, type AppState, type ClientInfo, type Settings } from "../api";
 import DiscordReports from "./DiscordReports";
 
 interface Props {
@@ -29,6 +29,17 @@ export default function SettingsModal(p: Props) {
           <h3>Settings</h3>
           <button className="icon-btn" onClick={p.onClose}><X size={16} /></button>
         </div>
+        <h4>Startup</h4>
+        <label className="toggle">
+          <input
+            type="checkbox"
+            checked={p.settings.autostart}
+            onChange={(e) => api.setAutostart(e.target.checked).then(p.onState).catch((err) => alert(errorText(err)))}
+          />
+          <span>Open automatically when Windows starts (minimized)</span>
+        </label>
+        <p className="muted small">Keeps XP tracking and Discord reports running after a restart.</p>
+
         <h4>Game client locations</h4>
         <p className="muted">Shahid Raza Official looks in the usual install folders. Pick the .exe yourself if a client is somewhere else.</p>
         <div className="paths">

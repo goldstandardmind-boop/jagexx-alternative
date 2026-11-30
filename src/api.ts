@@ -32,6 +32,7 @@ export interface Settings {
   reportsEnabled: boolean;
   reportWindows: ReportWindow[];
   workerName: string;
+  autostart: boolean;
 }
 
 export interface ReportWindow {
@@ -85,6 +86,7 @@ export const api = {
     }),
   setReports: (webhook: string | null, enabled: boolean, windows: ReportWindow[], workerName: string) =>
     invoke<AppState>("set_reports", { webhook, enabled, windows, workerName }),
+  setAutostart: (on: boolean) => invoke<AppState>("set_autostart", { on }),
   sendReportNow: () => invoke<string>("send_report_now"),
   getHiscores: (name: string) => invoke<Hiscores>("get_hiscores", { name }),
   getGains: (name: string) => invoke<any>("get_gains", { name }),
