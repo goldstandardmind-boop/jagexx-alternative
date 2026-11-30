@@ -137,6 +137,7 @@ impl Gain {
     pub fn missing(name: &str) -> Gain {
         Gain { name: name.into(), total_xp: 0, levels: 0, skills: vec![], total_level: (0, 0), from_ts: 0, end_ts: 0, late: false, missing: true }
     }
+    #[allow(dead_code)]
     fn hours(&self) -> f64 {
         ((self.end_ts - self.from_ts) as f64 / 3600.0).max(0.0)
     }
@@ -188,6 +189,7 @@ fn fmt_xp(n: i64) -> String {
     }
 }
 
+#[allow(dead_code)]
 fn fmt_int(n: i64) -> String {
     let s = n.abs().to_string();
     let mut out = String::new();
@@ -205,77 +207,23 @@ fn fmt_time(ts: i64) -> String {
 }
 
 const GOLD: u32 = 0xF5B544;
-const GREEN: u32 = 0x3CCF6E;
 const GREY: u32 = 0x5C6370;
-const RED: u32 = 0xE05555;
-/// Stay under Discord's 6000-character / 10-embed limits per message.
-const MAX_CHARS_PER_MESSAGE: usize = 5200;
-const SKILL_ROWS: usize = 8;
 
-fn character_embed(g: &Gain) -> serde_json::Value {
-    let url = format!(
-        "https://secure.runescape.com/m=hiscore_oldschool/hiscorepersonal?user1={}",
-        url::form_urlencoded::byte_serialize(g.name.as_bytes()).collect::<String>()
-    );
-    if g.missing {
-        return serde_json::json!({
-            "title": format!("\u{2694}\u{FE0F}  {}", g.name),
-            "url": url,
-            "description": "\u{2753} No hiscore data for this shift yet.\nThe character may be unranked, or the app wasn't running when the shift started.",
-            "color": RED,
-        });
-    }
-    if g.total_xp == 0 {
-        return serde_json::json!({
-            "title": format!("\u{2694}\u{FE0F}  {}", g.name),
-            "url": url,
-            "description": "\u{1F634} No XP gained this shift.",
-            "color": GREY,
-        });
-    }
-
-    let per_hour = if g.hours() >= 0.25 { format!("  \u{b7}  \u{26A1} **{}**/hr", fmt_xp((g.total_xp as f64 / g.hours()) as i64)) } else { String::new() };
-    let lv = if g.levels > 0 { format!("  \u{b7}  \u{1F199} **+{}** level{}", g.levels, if g.levels == 1 { "" } else { "s" }) } else { String::new() };
-    let total_lvl = if g.total_level.1 > 0 {
-        if g.total_level.1 > g.total_level.0 {
-            format!("\nTotal level **{}** \u{2192} **{}**", fmt_int(g.total_level.0), fmt_int(g.total_level.1))
-        } else {
-            format!("\nTotal level **{}**", fmt_int(g.total_level.1))
-        }
-    } else {
-        String::new()
-    };
-
-    // Aligned table in a code block: reads cleanly on desktop and phone.
-    let mut table = String::from("```\nSkill          Gained    Level\n");
-    for s in g.skills.iter().take(SKILL_ROWS) {
-        let level = if s.to > s.from { format!("{} \u{25B8} {}", s.from, s.to) } else { s.to.to_string() };
-        table.push_str(&format!("{:<13} {:>8}    {}\n", s.name, format!("+{}", fmt_xp(s.xp)), level));
-    }
-    if g.skills.len() > SKILL_ROWS {
-        let rest: i64 = g.skills.iter().skip(SKILL_ROWS).map(|s| s.xp).sum();
-        table.push_str(&format!("{:<13} {:>8}\n", format!("+{} more", g.skills.len() - SKILL_ROWS), format!("+{}", fmt_xp(rest))));
-    }
-    table.push_str("```");
-
-    let late = if g.late { format!("\n\u{26A0}\u{FE0F} Tracked from **{}** (app was off at shift start)", fmt_time(g.from_ts)) } else { String::new() };
-
-    serde_json::json!({
-        "title": format!("\u{2694}\u{FE0F}  {}", g.name),
-        "url": url,
-        "description": format!("\u{2B50} **+{} XP**{per_hour}{lv}{total_lvl}{late}\n{table}", fmt_xp(g.total_xp)),
-        "color": GREEN,
-    })
+/// One short line per character, e.g. "**Name** +1.10M · Slayer +600.5K, Attack +300.0K · 🆙2".
+fn character_line(g: &Gain) -> String {
+    let top = g.skills.iter().take(3).map(|s| format!("{} +{}", s.name, fmt_xp(s.xp))).collect::<Vec<_>>().join(", ");
+    let lv = if g.levels > 0 { format!(" \u{b7} \u{1F199}{}", g.levels) } else { String::new() };
+    let late = if g.late { format!(" _(from {})_", fmt_time(g.from_ts)) } else { String::new() };
+    format!("**{}** +{} \u{b7} {top}{lv}{late}", g.name, fmt_xp(g.total_xp))
 }
 
-/// Posts the report: a summary card, then one card per character.
-/// Split over several messages when there are many characters.
+/// Posts one compact report message.
 #[allow(clippy::too_many_arguments)]
 pub async fn post_discord(
     http: &reqwest::Client,
     webhook: &str,
     title: &str,
-    worker: &str,
+    _worker: &str,
     pc: &str,
     start: DateTime<Local>,
     end: DateTime<Local>,
@@ -283,70 +231,56 @@ pub async fn post_discord(
 ) -> Result<(), String> {
     let grand: i64 = gains.iter().map(|g| g.total_xp).sum();
     let levels: i64 = gains.iter().map(|g| g.levels).sum();
-    let active = gains.iter().filter(|g| g.total_xp > 0).count();
     let hours = ((end - start).num_minutes() as f64 / 60.0).max(0.0);
     let pc_label = if pc.trim().is_empty() { std::env::var("COMPUTERNAME").unwrap_or_default() } else { pc.trim().to_string() };
-    let worker_label = if worker.trim().is_empty() { "\u{2014}".to_string() } else { format!("**{}**", worker.trim()) };
 
-    let mut best = gains.iter().filter(|g| g.total_xp > 0).collect::<Vec<_>>();
-    best.sort_by(|a, b| b.total_xp.cmp(&a.total_xp));
-    let top_line = best
-        .first()
-        .map(|g| format!("\n\u{1F3C6} Top: **{}** with **+{} XP**", g.name, fmt_xp(g.total_xp)))
-        .unwrap_or_default();
+    let mut active: Vec<&Gain> = gains.iter().filter(|g| g.total_xp > 0).collect();
+    active.sort_by(|a, b| b.total_xp.cmp(&a.total_xp));
+    let idle: Vec<&str> = gains.iter().filter(|g| g.total_xp == 0).map(|g| g.name.as_str()).collect();
 
-    let summary = serde_json::json!({
-        "title": title,
-        "description": format!(
-            "\u{1F4C5} **{}**  \u{b7}  {} \u{2192} {}{top_line}",
-            start.format("%A %d %B"),
-            start.format("%H:%M"),
-            end.format("%H:%M"),
-        ),
-        "color": if grand > 0 { GOLD } else { GREY },
-        "fields": [
-            { "name": "\u{1F477} Worker", "value": worker_label, "inline": true },
-            { "name": "\u{1F5A5}\u{FE0F} PC", "value": if pc_label.is_empty() { "\u{2014}".to_string() } else { pc_label }, "inline": true },
-            { "name": "\u{1F552} Shift", "value": format!("{:.1} h", hours), "inline": true },
-            { "name": "\u{2B50} Total XP", "value": format!("**+{}**", fmt_xp(grand)), "inline": true },
-            { "name": "\u{26A1} XP / hour", "value": if hours > 0.0 { fmt_xp((grand as f64 / hours) as i64) } else { "\u{2014}".into() }, "inline": true },
-            { "name": "\u{1F199} Levels", "value": format!("+{levels}"), "inline": true },
-            { "name": "\u{1F465} Characters", "value": format!("{active} active of {}", gains.len()), "inline": true },
-        ],
+    let mut desc = format!("\u{2B50} **+{} XP**", fmt_xp(grand));
+    if hours > 0.0 && grand > 0 {
+        desc.push_str(&format!(" \u{b7} \u{26A1} {}/hr", fmt_xp((grand as f64 / hours) as i64)));
+    }
+    if levels > 0 {
+        desc.push_str(&format!(" \u{b7} \u{1F199} +{levels}"));
+    }
+    if !active.is_empty() {
+        desc.push('\n');
+        for g in &active {
+            let line = character_line(g);
+            // Discord allows 4096 characters in a description.
+            if desc.len() + line.len() > 3900 {
+                desc.push_str("\n\u{2026}");
+                break;
+            }
+            desc.push('\n');
+            desc.push_str(&line);
+        }
+    }
+    if !idle.is_empty() {
+        desc.push_str(&format!("\n\n\u{1F634} No XP: {}", idle.join(", ")));
+    }
+
+    let footer = if pc_label.is_empty() {
+        format!("{}", start.format("%a %d %b"))
+    } else {
+        format!("{} \u{b7} {}", pc_label, start.format("%a %d %b"))
+    };
+    let body = serde_json::json!({
+        "username": "Shahid Raza Official",
+        "embeds": [{
+            "title": title,
+            "description": desc,
+            "color": if grand > 0 { GOLD } else { GREY },
+            "footer": { "text": footer },
+        }]
     });
-
-    // Characters with XP first, biggest gain on top.
-    let mut ordered: Vec<&Gain> = gains.iter().collect();
-    ordered.sort_by(|a, b| b.total_xp.cmp(&a.total_xp).then(a.missing.cmp(&b.missing)));
-    let mut embeds = vec![summary];
-    embeds.extend(ordered.iter().map(|g| character_embed(g)));
-
-    // Pack embeds into messages within Discord's limits.
-    let mut messages: Vec<Vec<serde_json::Value>> = vec![vec![]];
-    let mut size = 0;
-    for e in embeds {
-        let len = e.to_string().len();
-        let cur = messages.last_mut().unwrap();
-        if !cur.is_empty() && (cur.len() >= 10 || size + len > MAX_CHARS_PER_MESSAGE) {
-            messages.push(vec![]);
-            size = 0;
-        }
-        size += len;
-        messages.last_mut().unwrap().push(e);
-    }
-    if let Some(last) = messages.last_mut().and_then(|m| m.last_mut()) {
-        last["footer"] = serde_json::json!({ "text": "Shahid Raza Official \u{b7} OSRS hiscores" });
-        last["timestamp"] = serde_json::json!(end.to_rfc3339());
-    }
-
-    for embeds in messages {
-        let body = serde_json::json!({ "username": "Shahid Raza Official", "embeds": embeds });
-        let res = http.post(webhook).json(&body).send().await.map_err(|e| format!("Couldn't reach Discord: {e}"))?;
-        if !res.status().is_success() {
-            let code = res.status();
-            let text = res.text().await.unwrap_or_default();
-            return Err(format!("Discord refused the message ({code}). Check the webhook link. {text}"));
-        }
+    let res = http.post(webhook).json(&body).send().await.map_err(|e| format!("Couldn't reach Discord: {e}"))?;
+    if !res.status().is_success() {
+        let code = res.status();
+        let text = res.text().await.unwrap_or_default();
+        return Err(format!("Discord refused the message ({code}). Check the webhook link. {text}"));
     }
     Ok(())
 }

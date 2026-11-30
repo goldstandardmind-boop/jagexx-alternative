@@ -311,7 +311,7 @@ async fn take_snapshots(state: &AppState, names: &[String]) -> HashMap<String, r
 /// e.g. "📊 Shahazad · 06:00 – 18:00", or without a worker "📊 XP report · 06:00 – 18:00".
 fn report_title(w: &store::ReportWindow, suffix: &str) -> String {
     let who = if w.worker.trim().is_empty() { "XP report" } else { w.worker.trim() };
-    format!("\u{1F4CA} {who} \u{b7} {} \u{2013} {}{suffix}", w.start, w.end)
+    format!("\u{1F477} {who} \u{b7} {}\u{2013}{}{suffix}", w.start, w.end)
 }
 
 /// Builds and posts one report for the window start..end.
