@@ -271,21 +271,25 @@ async fn keepalive(app: AppHandle) {
             let _guard = state.auth_lock.lock().await;
             let Ok(mut acc) = state.account(&id) else { continue };
             // Rotate the refresh token first; this is what keeps the login alive long-term.
+            // A failed renewal alone never flags the account: the game session may
+            // still be fine. ensure_session below decides whether it can still play.
             if acc.tokens.refresh_token.is_some() {
                 match auth::refresh_tokens(&state.http, &mut acc.tokens).await {
-                    Ok(()) => acc.last_ok = now(),
-                    Err(e) if e == auth::NEEDS_LOGIN => acc.needs_login = true,
-                    Err(_) => {} // offline: try again next round
+                    Ok(()) => {
+                        acc.last_ok = now();
+                        // Save right away so a crash never loses the newly rotated token.
+                        state.put_account(acc.clone());
+                        state.save();
+                    }
+                    Err(e) => log(&format!("token renewal failed for {}: {e}", acc.label)),
                 }
-                // Save right away so a crash never loses the newly rotated token.
-                state.put_account(acc.clone());
-                state.save();
             }
-            if !acc.needs_login {
-                let _ = auth::ensure_session(&app, &state.http, &mut acc, state.profile(&id), false).await;
-                state.put_account(acc);
-                state.save();
+            match auth::ensure_session(&app, &state.http, &mut acc, state.profile(&id), false).await {
+                Ok(()) => {}
+                Err(e) => log(&format!("session check failed for {}: {e}", acc.label)),
             }
+            state.put_account(acc);
+            state.save();
         }
         let _ = app.emit("state-changed", ());
         tokio::time::sleep(KEEPALIVE_EVERY).await;
@@ -446,6 +450,15 @@ async fn send_report_now(state: State<'_, AppState>) -> Result<String, String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // Only one copy may run: two copies would renew the same Jagex logins at
+        // once and get them revoked. Opening it again just shows the existing window.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {

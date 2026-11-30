@@ -226,6 +226,9 @@ async fn post_token(http: &reqwest::Client, form: &[(&str, &str)]) -> Result<Tok
     let status = res.status();
     if !status.is_success() {
         let body = res.text().await.unwrap_or_default();
+        // Jagex's error body is like {"error":"invalid_grant","error_description":"..."}; no secrets.
+        let short: String = body.chars().take(300).collect();
+        crate::log(&format!("token endpoint {status}: {short}"));
         if status.as_u16() == 400 || status.as_u16() == 401 {
             return Err(NEEDS_LOGIN.into());
         }
