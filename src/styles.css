@@ -210,3 +210,8 @@ a { color: var(--accent); cursor: pointer; }
 .field-label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin: 14px 0 6px; }
 .worker-input { flex: 1; min-width: 0; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel-2); outline: none; }
 .worker-input:focus { border-color: var(--accent); }
+.time12 { display: inline-flex; align-items: center; gap: 3px; }
+.time12 select { padding: 6px 4px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); outline: none; }
+.time12 select:focus { border-color: var(--accent); }
+.time12 .colon { color: var(--muted); }
+.window-row { flex-wrap: wrap; }

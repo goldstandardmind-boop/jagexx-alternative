@@ -1,4 +1,5 @@
 import { useState } from "react";
+import TimePicker12 from "./TimePicker12";
 import { Plus, Send, Trash2 } from "lucide-react";
 import { api, errorText, type AppState, type ReportWindow, type Settings } from "../api";
 
@@ -74,9 +75,9 @@ export default function DiscordReports({ settings, onState }: Props) {
         {windows.map((w, i) => (
           <div key={i} className="window-row">
             <span className="muted">From</span>
-            <input type="time" value={w.start} onChange={(e) => setWin(i, "start", e.target.value)} />
+            <TimePicker12 value={w.start} onChange={(v) => setWin(i, "start", v)} />
             <span className="muted">to</span>
-            <input type="time" value={w.end} onChange={(e) => setWin(i, "end", e.target.value)} />
+            <TimePicker12 value={w.end} onChange={(v) => setWin(i, "end", v)} />
             <input
               className="worker-input"
               placeholder="Worker (optional)"

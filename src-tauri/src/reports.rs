@@ -202,8 +202,13 @@ fn fmt_int(n: i64) -> String {
     if n < 0 { format!("-{out}") } else { out }
 }
 
+/// "18:00" -> "6:00 PM" (falls back to the input if it isn't a time).
+pub fn hm12(s: &str) -> String {
+    parse_time(s).map(|t| t.format("%-I:%M %p").to_string()).unwrap_or_else(|| s.to_string())
+}
+
 fn fmt_time(ts: i64) -> String {
-    Local.timestamp_opt(ts, 0).single().map(|d| d.format("%H:%M").to_string()).unwrap_or_default()
+    Local.timestamp_opt(ts, 0).single().map(|d| d.format("%-I:%M %p").to_string()).unwrap_or_default()
 }
 
 const GOLD: u32 = 0xF5B544;

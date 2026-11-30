@@ -324,7 +324,7 @@ async fn take_snapshots(state: &AppState, names: &[String]) -> HashMap<String, r
 /// e.g. "📊 Shahazad · 06:00 – 18:00", or without a worker "📊 XP report · 06:00 – 18:00".
 fn report_title(w: &store::ReportWindow, suffix: &str) -> String {
     let who = if w.worker.trim().is_empty() { "XP report" } else { w.worker.trim() };
-    format!("\u{1F477} {who} \u{b7} {}\u{2013}{}{suffix}", w.start, w.end)
+    format!("\u{1F477} {who} \u{b7} {} \u{2013} {}{suffix}", reports::hm12(&w.start), reports::hm12(&w.end))
 }
 
 /// Builds and posts one report for the window start..end.
@@ -444,7 +444,7 @@ async fn send_report_now(state: State<'_, AppState>) -> Result<String, String> {
     };
     let title = report_title(&w, " (so far)");
     send_report(&state, &hook, &title, &w.worker, &settings.worker_name, start, end, &names).await?;
-    Ok(format!("Report sent to Discord for {} - {}", w.start, w.end))
+    Ok(format!("Report sent to Discord for {} \u{2013} {}", reports::hm12(&w.start), reports::hm12(&w.end)))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
