@@ -207,3 +207,6 @@ a { color: var(--accent); cursor: pointer; }
 .toggle { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; margin-bottom: 4px; }
 .toggle input { accent-color: var(--accent); width: 16px; height: 16px; }
 .ok-text { color: var(--green); font-size: 13px; margin: 10px 0 0; }
+.field-label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin: 14px 0 6px; }
+.worker-input { flex: 1; min-width: 0; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel-2); outline: none; }
+.worker-input:focus { border-color: var(--accent); }

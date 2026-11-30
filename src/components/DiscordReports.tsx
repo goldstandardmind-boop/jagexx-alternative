@@ -10,19 +10,21 @@ interface Props {
 export default function DiscordReports({ settings, onState }: Props) {
   const [webhook, setWebhook] = useState(settings.discordWebhook ?? "");
   const [enabled, setEnabled] = useState(settings.reportsEnabled);
-  const [windows, setWindows] = useState<ReportWindow[]>(settings.reportWindows);
+  const [windows, setWindows] = useState<ReportWindow[]>(settings.reportWindows.map((w) => ({ ...w, worker: w.worker ?? "" })));
+  const [workerName, setWorkerName] = useState(settings.workerName ?? "");
   const [msg, setMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
   const dirty =
     webhook !== (settings.discordWebhook ?? "") ||
     enabled !== settings.reportsEnabled ||
+    workerName !== (settings.workerName ?? "") ||
     JSON.stringify(windows) !== JSON.stringify(settings.reportWindows);
 
   const save = async () => {
     setMsg(null);
     try {
-      onState(await api.setReports(webhook || null, enabled, windows));
+      onState(await api.setReports(webhook || null, enabled, windows, workerName));
       setMsg({ kind: "ok", text: enabled ? "Saved. Reports will be posted when each window ends." : "Saved." });
     } catch (e) {
       setMsg({ kind: "error", text: errorText(e) });
@@ -33,7 +35,7 @@ export default function DiscordReports({ settings, onState }: Props) {
     setMsg(null);
     setBusy(true);
     try {
-      if (dirty) onState(await api.setReports(webhook || null, enabled, windows));
+      if (dirty) onState(await api.setReports(webhook || null, enabled, windows, workerName));
       setMsg({ kind: "ok", text: await api.sendReportNow() });
     } catch (e) {
       setMsg({ kind: "error", text: errorText(e) });
@@ -59,6 +61,15 @@ export default function DiscordReports({ settings, onState }: Props) {
         onChange={(e) => setWebhook(e.target.value)}
       />
 
+      <label className="field-label">PC / worker name</label>
+      <input
+        className="link-input"
+        placeholder="e.g. PC-3 or Ali"
+        value={workerName}
+        onChange={(e) => setWorkerName(e.target.value)}
+      />
+      <p className="muted small">Shown on every report from this PC. Give each of your PCs a different name.</p>
+
       <div className="windows">
         {windows.map((w, i) => (
           <div key={i} className="window-row">
@@ -66,12 +77,18 @@ export default function DiscordReports({ settings, onState }: Props) {
             <input type="time" value={w.start} onChange={(e) => setWin(i, "start", e.target.value)} />
             <span className="muted">to</span>
             <input type="time" value={w.end} onChange={(e) => setWin(i, "end", e.target.value)} />
+            <input
+              className="worker-input"
+              placeholder="Worker (optional)"
+              value={w.worker}
+              onChange={(e) => setWin(i, "worker", e.target.value)}
+            />
             <button className="icon-btn" title="Remove" onClick={() => setWindows(windows.filter((_, j) => j !== i))}>
               <Trash2 size={14} />
             </button>
           </div>
         ))}
-        <button className="btn ghost small-btn" onClick={() => setWindows([...windows, { start: "09:00", end: "17:00" }])}>
+        <button className="btn ghost small-btn" onClick={() => setWindows([...windows, { start: "09:00", end: "17:00", worker: "" }])}>
           <Plus size={14} /> Add time window
         </button>
       </div>

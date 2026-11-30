@@ -169,6 +169,8 @@ pub async fn post_discord(
     http: &reqwest::Client,
     webhook: &str,
     title: &str,
+    worker: &str,
+    pc: &str,
     start: DateTime<Local>,
     end: DateTime<Local>,
     gains: &[Gain],
@@ -200,6 +202,7 @@ pub async fn post_discord(
                 end.format("%H:%M"),
                 fmt_xp(grand)
             ),
+            "author": { "name": who_line(worker, pc) },
             "color": 0xF5B544,
             "fields": fields.into_iter().take(25).collect::<Vec<_>>(),
             "footer": { "text": "Shahid Raza Official · OSRS hiscores" },
@@ -213,6 +216,17 @@ pub async fn post_discord(
         return Err(format!("Discord refused the message ({code}). Check the webhook link. {text}"));
     }
     Ok(())
+}
+
+fn who_line(worker: &str, pc: &str) -> String {
+    let pc_name = std::env::var("COMPUTERNAME").unwrap_or_default();
+    let pc_label = if pc.trim().is_empty() { pc_name.as_str() } else { pc.trim() };
+    match (worker.trim(), pc_label) {
+        ("", "") => "Worker: unknown".into(),
+        ("", p) => format!("PC: {p}"),
+        (w, p) if p.is_empty() || p.eq_ignore_ascii_case(w) => format!("Worker: {w}"),
+        (w, p) => format!("Worker: {w}  \u{b7}  PC: {p}"),
+    }
 }
 
 pub fn valid_webhook(url: &str) -> bool {

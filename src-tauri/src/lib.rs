@@ -308,8 +308,14 @@ async fn take_snapshots(state: &AppState, names: &[String]) -> HashMap<String, r
     out
 }
 
+/// e.g. "📊 Shahazad · 06:00 – 18:00", or without a worker "📊 XP report · 06:00 – 18:00".
+fn report_title(w: &store::ReportWindow, suffix: &str) -> String {
+    let who = if w.worker.trim().is_empty() { "XP report" } else { w.worker.trim() };
+    format!("\u{1F4CA} {who} \u{b7} {} \u{2013} {}{suffix}", w.start, w.end)
+}
+
 /// Builds and posts one report for the window start..end.
-async fn send_report(state: &AppState, webhook: &str, title: &str, start: DateTime<Local>, end: DateTime<Local>, names: &[String]) -> Result<(), String> {
+async fn send_report(state: &AppState, webhook: &str, title: &str, worker: &str, pc: &str, start: DateTime<Local>, end: DateTime<Local>, names: &[String]) -> Result<(), String> {
     let fresh = take_snapshots(state, names).await;
     let gains: Vec<reports::Gain> = {
         let h = state.history.lock().unwrap();
@@ -321,7 +327,7 @@ async fn send_report(state: &AppState, webhook: &str, title: &str, start: DateTi
             })
             .collect()
     };
-    reports::post_discord(&state.http, webhook, title, start, end, &gains).await
+    reports::post_discord(&state.http, webhook, title, worker, pc, start, end, &gains).await
 }
 
 /// Runs every minute: snapshots XP every 15 min and posts a report when a window ends.
@@ -349,8 +355,8 @@ async fn reporter(app: AppHandle) {
                 if sent >= end.timestamp() || now_l.timestamp() - end.timestamp() > reports::LATE_GRACE_SECS {
                     continue;
                 }
-                let title = format!("\u{1F4CA} XP report \u{b7} {} \u{2013} {}", w.start, w.end);
-                let r = send_report(&state, &hook, &title, start, end, &names).await;
+                let title = report_title(w, "");
+                let r = send_report(&state, &hook, &title, &w.worker, &settings.worker_name, start, end, &names).await;
                 match &r {
                     Ok(()) => log(&format!("report {key} sent")),
                     Err(e) => log(&format!("report {key} failed: {e}")),
@@ -374,7 +380,7 @@ async fn reporter(app: AppHandle) {
 }
 
 #[tauri::command]
-fn set_reports(state: State<'_, AppState>, webhook: Option<String>, enabled: bool, windows: Vec<store::ReportWindow>) -> Result<StateView, String> {
+fn set_reports(state: State<'_, AppState>, webhook: Option<String>, enabled: bool, windows: Vec<store::ReportWindow>, worker_name: String) -> Result<StateView, String> {
     let webhook = webhook.map(|w| w.trim().to_string()).filter(|w| !w.is_empty());
     if let Some(w) = &webhook {
         if !reports::valid_webhook(w) {
@@ -394,6 +400,7 @@ fn set_reports(state: State<'_, AppState>, webhook: Option<String>, enabled: boo
         s.settings.discord_webhook = webhook;
         s.settings.reports_enabled = enabled;
         s.settings.report_windows = windows;
+        s.settings.worker_name = worker_name.trim().to_string();
     }
     state.save();
     Ok(view(&state))
@@ -422,8 +429,8 @@ async fn send_report_now(state: State<'_, AppState>) -> Result<String, String> {
             .max_by_key(|(_, _, e)| *e)
             .ok_or("Add a report time window first.")?,
     };
-    let title = format!("\u{1F4CA} XP report \u{b7} {} \u{2013} {} (so far)", w.start, w.end);
-    send_report(&state, &hook, &title, start, end, &names).await?;
+    let title = report_title(&w, " (so far)");
+    send_report(&state, &hook, &title, &w.worker, &settings.worker_name, start, end, &names).await?;
     Ok(format!("Report sent to Discord for {} - {}", w.start, w.end))
 }
 

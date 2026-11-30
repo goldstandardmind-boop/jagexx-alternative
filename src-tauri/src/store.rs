@@ -44,6 +44,9 @@ pub struct Account {
 pub struct ReportWindow {
     pub start: String,
     pub end: String,
+    /// Who works this shift. Empty = use the PC's worker name.
+    #[serde(default)]
+    pub worker: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -56,6 +59,8 @@ pub struct Settings {
     pub discord_webhook: Option<String>,
     pub reports_enabled: bool,
     pub report_windows: Vec<ReportWindow>,
+    /// Name for this PC / its worker, shown on every Discord report.
+    pub worker_name: String,
 }
 
 impl Default for Settings {
@@ -68,9 +73,10 @@ impl Default for Settings {
             discord_webhook: None,
             reports_enabled: false,
             report_windows: vec![
-                ReportWindow { start: "06:00".into(), end: "17:00".into() },
-                ReportWindow { start: "18:00".into(), end: "04:00".into() },
+                ReportWindow { start: "06:00".into(), end: "18:00".into(), worker: String::new() },
+                ReportWindow { start: "18:00".into(), end: "04:00".into(), worker: String::new() },
             ],
+            worker_name: std::env::var("COMPUTERNAME").unwrap_or_default(),
         }
     }
 }
