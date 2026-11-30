@@ -38,13 +38,24 @@ pub struct Account {
     pub last_ok: i64,
 }
 
+/// A daily time window, e.g. 06:00-17:00 or 18:00-04:00 (crosses midnight).
+/// The XP gained inside it is posted to Discord when it ends.
 #[derive(Serialize, Deserialize, Clone, Debug)]
-#[serde(rename_all = "camelCase")]
+pub struct ReportWindow {
+    pub start: String,
+    pub end: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub client_paths: HashMap<String, String>,
     pub selected_client: String,
     pub selected_character: Option<String>,
     pub theme: String,
+    pub discord_webhook: Option<String>,
+    pub reports_enabled: bool,
+    pub report_windows: Vec<ReportWindow>,
 }
 
 impl Default for Settings {
@@ -54,11 +65,18 @@ impl Default for Settings {
             selected_client: "runelite".into(),
             selected_character: None,
             theme: "dark".into(),
+            discord_webhook: None,
+            reports_enabled: false,
+            report_windows: vec![
+                ReportWindow { start: "06:00".into(), end: "17:00".into() },
+                ReportWindow { start: "18:00".into(), end: "04:00".into() },
+            ],
         }
     }
 }
 
 #[derive(Serialize, Deserialize, Clone, Default, Debug)]
+#[serde(default)]
 pub struct Store {
     pub accounts: Vec<Account>,
     pub settings: Settings,

@@ -3,9 +3,12 @@ mod callback;
 mod clients;
 mod crypto;
 mod stats;
+mod reports;
 mod store;
 
 use serde::Serialize;
+use chrono::{DateTime, Local};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -37,6 +40,8 @@ struct AppState {
     auth_lock: tokio::sync::Mutex<()>,
     pending: Mutex<Option<(auth::PendingLogin, Option<String>)>>,
     consent_paste: Mutex<Option<tokio::sync::oneshot::Sender<String>>>,
+    history: Mutex<reports::History>,
+    history_path: PathBuf,
 }
 
 impl AppState {
@@ -278,6 +283,150 @@ async fn keepalive(app: AppHandle) {
     }
 }
 
+fn character_names(s: &Store) -> Vec<String> {
+    let mut names: Vec<String> = s.accounts.iter().flat_map(|a| a.characters.iter().filter_map(|c| c.display_name.clone())).collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// Takes a hiscores snapshot of every character and stores it. Returns the new snapshots.
+async fn take_snapshots(state: &AppState, names: &[String]) -> HashMap<String, reports::Snap> {
+    let mut out = HashMap::new();
+    for n in names {
+        if let Some(snap) = reports::snapshot(&state.http, n).await {
+            out.insert(n.clone(), snap);
+        }
+    }
+    let mut h = state.history.lock().unwrap();
+    for (n, snap) in &out {
+        h.by_name.entry(n.clone()).or_default().push(snap.clone());
+    }
+    h.last_snapshot = now();
+    reports::prune(&mut h);
+    h.save(&state.history_path);
+    out
+}
+
+/// Builds and posts one report for the window start..end.
+async fn send_report(state: &AppState, webhook: &str, title: &str, start: DateTime<Local>, end: DateTime<Local>, names: &[String]) -> Result<(), String> {
+    let fresh = take_snapshots(state, names).await;
+    let gains: Vec<reports::Gain> = {
+        let h = state.history.lock().unwrap();
+        names
+            .iter()
+            .map(|n| match fresh.get(n) {
+                Some(end_snap) => reports::compute(&h, n, start.timestamp(), end_snap),
+                None => reports::Gain { name: n.clone(), total_xp: 0, levels: 0, top: vec![], since: None, missing: true },
+            })
+            .collect()
+    };
+    reports::post_discord(&state.http, webhook, title, start, end, &gains).await
+}
+
+/// Runs every minute: snapshots XP every 15 min and posts a report when a window ends.
+async fn reporter(app: AppHandle) {
+    loop {
+        let state = app.state::<AppState>();
+        let (names, settings) = {
+            let s = state.store.lock().unwrap();
+            (character_names(&s), s.settings.clone())
+        };
+        let now_l = Local::now();
+        let need_snap = {
+            let h = state.history.lock().unwrap();
+            reports::due_snapshot(&h, &settings.report_windows, now_l)
+        };
+        if need_snap && !names.is_empty() {
+            take_snapshots(&state, &names).await;
+        }
+
+        if let (true, Some(hook)) = (settings.reports_enabled, settings.discord_webhook.clone()) {
+            for w in &settings.report_windows {
+                let Some((start, end)) = reports::last_finished(w, now_l) else { continue };
+                let key = reports::window_key(w);
+                let sent = state.history.lock().unwrap().last_sent.get(&key).copied().unwrap_or(0);
+                if sent >= end.timestamp() || now_l.timestamp() - end.timestamp() > reports::LATE_GRACE_SECS {
+                    continue;
+                }
+                let title = format!("\u{1F4CA} XP report \u{b7} {} \u{2013} {}", w.start, w.end);
+                let r = send_report(&state, &hook, &title, start, end, &names).await;
+                match &r {
+                    Ok(()) => log(&format!("report {key} sent")),
+                    Err(e) => log(&format!("report {key} failed: {e}")),
+                }
+                // Mark as handled either way, so a bad webhook doesn't retry every minute.
+                {
+                    let mut h = state.history.lock().unwrap();
+                    h.last_sent.insert(key, end.timestamp());
+                    h.save(&state.history_path);
+                }
+                if let Err(e) = r {
+                    let _ = app.emit("report-error", e);
+                }
+            }
+        }
+
+        // Sleep until the start of the next minute.
+        let secs = 60 - (Local::now().timestamp() % 60) as u64;
+        tokio::time::sleep(Duration::from_secs(secs.max(1))).await;
+    }
+}
+
+#[tauri::command]
+fn set_reports(state: State<'_, AppState>, webhook: Option<String>, enabled: bool, windows: Vec<store::ReportWindow>) -> Result<StateView, String> {
+    let webhook = webhook.map(|w| w.trim().to_string()).filter(|w| !w.is_empty());
+    if let Some(w) = &webhook {
+        if !reports::valid_webhook(w) {
+            return Err("That isn't a Discord webhook link. It should start with https://discord.com/api/webhooks/".into());
+        }
+    }
+    if enabled && webhook.is_none() {
+        return Err("Paste your Discord webhook link first.".into());
+    }
+    for w in &windows {
+        if chrono::NaiveTime::parse_from_str(&w.start, "%H:%M").is_err() || chrono::NaiveTime::parse_from_str(&w.end, "%H:%M").is_err() {
+            return Err(format!("Invalid time in {} - {}", w.start, w.end));
+        }
+    }
+    {
+        let mut s = state.store.lock().unwrap();
+        s.settings.discord_webhook = webhook;
+        s.settings.reports_enabled = enabled;
+        s.settings.report_windows = windows;
+    }
+    state.save();
+    Ok(view(&state))
+}
+
+/// Sends a report right now: for the window that's running (from its start until now),
+/// or else the one that finished most recently.
+#[tauri::command]
+async fn send_report_now(state: State<'_, AppState>) -> Result<String, String> {
+    let (names, settings) = {
+        let s = state.store.lock().unwrap();
+        (character_names(&s), s.settings.clone())
+    };
+    let hook = settings.discord_webhook.clone().ok_or("Paste your Discord webhook link and click Save first.")?;
+    if names.is_empty() {
+        return Err("Add a Jagex account first.".into());
+    }
+    let now_l = Local::now();
+    let running = settings.report_windows.iter().find_map(|w| reports::current(w, now_l).map(|st| (w.clone(), st, now_l)));
+    let (w, start, end) = match running {
+        Some(r) => r,
+        None => settings
+            .report_windows
+            .iter()
+            .filter_map(|w| reports::last_finished(w, now_l).map(|(s, e)| (w.clone(), s, e)))
+            .max_by_key(|(_, _, e)| *e)
+            .ok_or("Add a report time window first.")?,
+    };
+    let title = format!("\u{1F4CA} XP report \u{b7} {} \u{2013} {} (so far)", w.start, w.end);
+    send_report(&state, &hook, &title, start, end, &names).await?;
+    Ok(format!("Report sent to Discord for {} - {}", w.start, w.end))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -300,6 +449,8 @@ pub fn run() {
                 auth_lock: tokio::sync::Mutex::new(()),
                 pending: Mutex::new(None),
                 consent_paste: Mutex::new(None),
+                history: Mutex::new(reports::History::load(&data.join("xp-history.json"))),
+                history_path: data.join("xp-history.json"),
             };
             app.manage(state);
             let handle = app.handle().clone();
@@ -307,6 +458,11 @@ pub fn run() {
                 // Let the UI load first.
                 tokio::time::sleep(Duration::from_secs(5)).await;
                 keepalive(handle).await;
+            });
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(Duration::from_secs(8)).await;
+                reporter(handle).await;
             });
             Ok(())
         })
@@ -323,7 +479,9 @@ pub fn run() {
             set_client_path,
             set_selection,
             get_hiscores,
-            get_gains
+            get_gains,
+            set_reports,
+            send_report_now
         ])
         .run(tauri::generate_context!())
         .expect("error while running AltDeck");

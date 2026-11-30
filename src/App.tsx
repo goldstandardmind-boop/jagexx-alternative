@@ -24,8 +24,10 @@ export default function App() {
   useEffect(() => {
     refresh();
     const un = listen("state-changed", refresh);
+    const unErr = listen<string>("report-error", (e) => setToast({ kind: "error", text: `Discord report failed: ${e.payload}` }));
     return () => {
       un.then((f) => f());
+      unErr.then((f) => f());
     };
   }, [refresh]);
 
@@ -148,6 +150,8 @@ export default function App() {
       {showSettings && (
         <SettingsModal
           clients={state.clients}
+          settings={state.settings}
+          onState={setState}
           onClose={() => setShowSettings(false)}
           onSetPath={(key, path) => run(null, () => api.setClientPath(key, path))}
         />

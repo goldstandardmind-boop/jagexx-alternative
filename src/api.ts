@@ -28,6 +28,14 @@ export interface Settings {
   selectedClient: string;
   selectedCharacter: string | null;
   theme: "dark" | "light";
+  discordWebhook: string | null;
+  reportsEnabled: boolean;
+  reportWindows: ReportWindow[];
+}
+
+export interface ReportWindow {
+  start: string;
+  end: string;
 }
 
 export interface AppState {
@@ -73,6 +81,9 @@ export const api = {
       character: sel.character ?? null,
       theme: sel.theme ?? null,
     }),
+  setReports: (webhook: string | null, enabled: boolean, windows: ReportWindow[]) =>
+    invoke<AppState>("set_reports", { webhook, enabled, windows }),
+  sendReportNow: () => invoke<string>("send_report_now"),
   getHiscores: (name: string) => invoke<Hiscores>("get_hiscores", { name }),
   getGains: (name: string) => invoke<any>("get_gains", { name }),
 };

@@ -1,9 +1,12 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { FolderOpen, RotateCcw, X } from "lucide-react";
-import type { ClientInfo } from "../api";
+import type { AppState, ClientInfo, Settings } from "../api";
+import DiscordReports from "./DiscordReports";
 
 interface Props {
   clients: ClientInfo[];
+  settings: Settings;
+  onState: (s: AppState) => void;
   onClose: () => void;
   onSetPath: (key: string, path: string | null) => void;
 }
@@ -44,6 +47,7 @@ export default function SettingsModal(p: Props) {
             </div>
           ))}
         </div>
+        <DiscordReports settings={p.settings} onState={p.onState} />
         <h4>Staying signed in</h4>
         <p className="muted">
           Your Jagex tokens are encrypted with your Windows login and stored only on this PC. While AltDeck is

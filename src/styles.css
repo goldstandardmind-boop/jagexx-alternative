@@ -196,3 +196,14 @@ a { color: var(--accent); cursor: pointer; }
 .spinner { width: 26px; height: 26px; flex: none; border-radius: 50%; border: 3px solid var(--border); border-top-color: var(--accent); animation: spin 0.9s linear infinite; }
 .fallback summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 .fallback .row { display: flex; gap: 8px; }
+
+/* Discord reports */
+.reports { margin-top: 6px; }
+.windows { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
+.window-row { display: flex; align-items: center; gap: 10px; }
+.window-row input[type="time"] { padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); color-scheme: dark; }
+:root[data-theme="light"] .window-row input[type="time"] { color-scheme: light; }
+.small-btn { align-self: flex-start; padding: 6px 10px; font-size: 13px; }
+.toggle { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; margin-bottom: 4px; }
+.toggle input { accent-color: var(--accent); width: 16px; height: 16px; }
+.ok-text { color: var(--green); font-size: 13px; margin: 10px 0 0; }
