@@ -11,6 +11,18 @@ use std::time::Duration;
 use store::{now, Account, Settings, Store};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+static LOG_PATH: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Appends a line to %APPDATA%\com.altdeck.launcher\altdeck.log (never tokens or codes).
+pub(crate) fn log(msg: &str) {
+    use std::io::Write;
+    if let Some(p) = LOG_PATH.get() {
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
+            let _ = writeln!(f, "[{}] {msg}", now());
+        }
+    }
+}
+
 /// How often the background task refreshes tokens so they never expire.
 const KEEPALIVE_EVERY: Duration = Duration::from_secs(4 * 60 * 60);
 
@@ -93,6 +105,7 @@ async fn add_account(app: AppHandle, state: State<'_, AppState>) -> Result<State
     let acc = match result {
         Ok(a) => a,
         Err(e) => {
+            log(&format!("add account failed: {e}"));
             let _ = std::fs::remove_dir_all(&profile);
             return Err(e);
         }
@@ -253,6 +266,9 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let data = app.path().app_data_dir()?;
+            let _ = std::fs::create_dir_all(&data);
+            let _ = LOG_PATH.set(data.join("altdeck.log"));
+            log(concat!("AltDeck ", env!("CARGO_PKG_VERSION"), " started"));
             let store_path = data.join("store.bin");
             let state = AppState {
                 store: Mutex::new(Store::load(&store_path)),

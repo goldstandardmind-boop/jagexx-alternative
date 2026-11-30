@@ -82,23 +82,50 @@ enum Show {
     Never(Duration),
 }
 
-type Matcher = Box<dyn Fn(&Url) -> bool + Send + Sync>;
+type Matcher = Arc<dyn Fn(&Url) -> bool + Send + Sync>;
 
-/// Opens a browser window at `start` using the given profile folder, and resolves
-/// with the first URL that `is_done` accepts (that navigation is cancelled).
+/// URL for the log, without query strings or fragments (they can hold codes and tokens).
+fn safe_url(u: &Url) -> String {
+    format!("{}://{}{}", u.scheme(), u.host_str().unwrap_or(""), u.path())
+}
+
+const NO_LOAD: &str = "NO_LOAD";
+
+/// Opens a browser window at `start` and resolves with the first URL that `is_done`
+/// accepts (that navigation is cancelled). Tries the account's own profile folder
+/// first; if the page never starts loading there (a WebView2 quirk on some PCs),
+/// retries in a private window without one.
 async fn browser_flow(app: &AppHandle, profile_dir: PathBuf, start: Url, is_done: Matcher, show: Show) -> Result<Url, String> {
+    match browser_flow_once(app, Some(profile_dir), start.clone(), is_done.clone(), show).await {
+        Err(e) if e == NO_LOAD => {
+            crate::log("profile window never loaded; retrying without a profile folder");
+            match browser_flow_once(app, None, start, is_done, show).await {
+                Err(e) if e == NO_LOAD => Err("The Jagex sign-in page didn't load. Check your internet connection and try again.".into()),
+                other => other,
+            }
+        }
+        other => other,
+    }
+}
+
+async fn browser_flow_once(app: &AppHandle, profile_dir: Option<PathBuf>, start: Url, is_done: Matcher, show: Show) -> Result<Url, String> {
     let (tx, rx) = tokio::sync::oneshot::channel::<Result<Url, String>>();
     let tx = Arc::new(Mutex::new(Some(tx)));
+    let loaded = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let label = format!("auth-{}", random_string(8));
+    crate::log(&format!("open window {label} profile={} start={}", profile_dir.is_some(), safe_url(&start)));
 
     let nav_tx = tx.clone();
-    let window = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(start))
+    let nav_loaded = loaded.clone();
+    let load_flag = loaded.clone();
+    let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(start))
         .title("Sign in to your Jagex account")
         .inner_size(500.0, 780.0)
         .center()
         .visible(matches!(show, Show::Now))
-        .data_directory(profile_dir)
         .on_navigation(move |url| {
+            nav_loaded.store(true, std::sync::atomic::Ordering::SeqCst);
+            crate::log(&format!("navigate {}", safe_url(url)));
             if is_done(url) {
                 if let Some(tx) = nav_tx.lock().unwrap().take() {
                     let _ = tx.send(Ok(url.clone()));
@@ -107,8 +134,33 @@ async fn browser_flow(app: &AppHandle, profile_dir: PathBuf, start: Url, is_done
             }
             true
         })
-        .build()
-        .map_err(|e| format!("Could not open sign-in window: {e}"))?;
+        .on_page_load(move |_w, payload| {
+            load_flag.store(true, std::sync::atomic::Ordering::SeqCst);
+            crate::log(&format!("page {:?} {}", payload.event(), safe_url(payload.url())));
+        });
+    builder = match profile_dir {
+        Some(dir) => {
+            let _ = std::fs::create_dir_all(&dir);
+            builder.data_directory(dir)
+        }
+        None => builder.incognito(true),
+    };
+    let window = builder.build().map_err(|e| {
+        crate::log(&format!("window build failed: {e}"));
+        format!("Could not open sign-in window: {e}")
+    })?;
+
+    // Watchdog: if nothing at all has loaded after 10 s, give up on this window.
+    let wd_tx = tx.clone();
+    let wd_loaded = loaded.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        if !wd_loaded.load(std::sync::atomic::Ordering::SeqCst) {
+            if let Some(tx) = wd_tx.lock().unwrap().take() {
+                let _ = tx.send(Err(NO_LOAD.into()));
+            }
+        }
+    });
 
     let close_tx = tx.clone();
     window.on_window_event(move |ev| {
@@ -137,6 +189,9 @@ async fn browser_flow(app: &AppHandle, profile_dir: PathBuf, start: Url, is_done
             Err(_) => Err("Silent sign-in timed out".into()),
         },
     };
+    if let Err(e) = &result {
+        crate::log(&format!("window {label} ended: {e}"));
+    }
     let _ = window.destroy();
     result
 }
@@ -205,7 +260,7 @@ async fn consent(app: &AppHandle, profile: PathBuf, id_token: &str, show: Show) 
         .append_pair("client_id", CONSENT_CLIENT_ID)
         .append_pair("scope", "openid offline");
 
-    let done = browser_flow(app, profile, url, Box::new(|u: &Url| u.host_str() == Some("localhost")), show).await?;
+    let done = browser_flow(app, profile, url, Arc::new(|u: &Url| u.host_str() == Some("localhost")), show).await?;
 
     let got_state = fragment_param(&done, "state").or_else(|| query_param(&done, "state"));
     if got_state.as_deref() != Some(state.as_str()) {
@@ -289,7 +344,7 @@ pub async fn login(app: &AppHandle, http: &reqwest::Client, local_id: String, pr
         app,
         profile.clone(),
         url,
-        Box::new(|u: &Url| u.host_str() == Some("secure.runescape.com") && u.path().contains("launcher-redirect")),
+        Arc::new(|u: &Url| u.host_str() == Some("secure.runescape.com") && u.path().contains("launcher-redirect")),
         Show::Now,
     )
     .await?;
