@@ -6,8 +6,8 @@ export default function TitleBar(props: { theme: string; onToggleTheme: () => vo
   return (
     <header className="titlebar" data-tauri-drag-region>
       <div className="brand" data-tauri-drag-region>
-        <div className="logo">A</div>
-        <span data-tauri-drag-region>AltDeck</span>
+        <div className="logo">SR</div>
+        <span data-tauri-drag-region>Shahid Raza Official</span>
       </div>
       <div className="title-actions">
         <button className="icon-btn" title="Toggle theme" onClick={props.onToggleTheme}>

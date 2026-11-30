@@ -7,15 +7,15 @@ use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
-const PAGE: &str = r#"<!doctype html><html><head><meta charset="utf-8"><title>AltDeck</title>
+const PAGE: &str = r#"<!doctype html><html><head><meta charset="utf-8"><title>Shahid Raza Official</title>
 <style>body{font-family:Segoe UI,system-ui,sans-serif;background:#15171b;color:#e9eaec;display:grid;place-items:center;height:100vh;margin:0}
 div{text-align:center}h2{color:#f5b544}</style></head><body><div id="m"><h2>Finishing sign-in…</h2></div>
 <script>
 var q = location.hash.length > 1 ? location.hash.slice(1) : location.search.slice(1);
 fetch('/cb?' + q).then(function () {
-  document.getElementById('m').innerHTML = '<h2>Signed in!</h2><p>You can close this tab and go back to AltDeck.</p>';
+  document.getElementById('m').innerHTML = '<h2>Signed in!</h2><p>You can close this tab and go back to Shahid Raza Official.</p>';
 }).catch(function () {
-  document.getElementById('m').innerHTML = '<h2>Almost done</h2><p>Copy this page\'s address and paste it into AltDeck.</p>';
+  document.getElementById('m').innerHTML = '<h2>Almost done</h2><p>Copy this page\'s address and paste it into Shahid Raza Official.</p>';
 });
 </script></body></html>"#;
 

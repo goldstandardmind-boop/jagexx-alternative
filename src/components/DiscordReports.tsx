@@ -81,7 +81,7 @@ export default function DiscordReports({ settings, onState }: Props) {
         <span>Send reports automatically when each window ends</span>
       </label>
       <p className="muted small">
-        AltDeck must be running (it can be minimized). It checks your stats every 15 minutes, using the OSRS hiscores.
+        Shahid Raza Official must be running (it can be minimized). It checks your stats every 15 minutes, using the OSRS hiscores.
       </p>
 
       {msg && <p className={msg.kind === "error" ? "error-text" : "ok-text"}>{msg.text}</p>}

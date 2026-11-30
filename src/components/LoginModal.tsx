@@ -89,7 +89,7 @@ export default function LoginModal(p: Props) {
             <div className="waiting">
               <div className="spinner" />
               <p>
-                A second Jagex page has opened in your browser. If it asks, click <b>Allow</b>. AltDeck carries on
+                A second Jagex page has opened in your browser. If it asks, click <b>Allow</b>. Shahid Raza Official carries on
                 automatically when that tab says <b>"Signed in!"</b>.
               </p>
             </div>

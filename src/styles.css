@@ -59,7 +59,7 @@ a { color: var(--accent); cursor: pointer; }
 /* Title bar */
 .titlebar { height: 56px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 12px 0 22px; border-bottom: 1px solid var(--border); background: var(--bg-2); }
 .brand { display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 17px; letter-spacing: 0.3px; }
-.logo { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; font-weight: 800; color: var(--accent-ink); background: linear-gradient(135deg, var(--accent-2), var(--accent)); }
+.logo { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; font-weight: 800; font-size: 13px; color: var(--accent-ink); background: linear-gradient(135deg, var(--accent-2), var(--accent)); }
 .title-actions { display: flex; align-items: center; gap: 4px; }
 .title-gap { width: 14px; }
 .icon-btn { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; color: var(--muted); }

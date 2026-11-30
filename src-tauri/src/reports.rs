@@ -1,6 +1,6 @@
 //! XP reports to Discord.
 //!
-//! Every 15 minutes (and at the start of each report window) AltDeck saves a
+//! Every 15 minutes (and at the start of each report window) Shahid Raza Official saves a
 //! hiscores snapshot of every character. When a window ends (e.g. 17:00 for
 //! 06:00-17:00) it compares a fresh snapshot with the one from the window's
 //! start and posts the XP gained to the Discord webhook.
@@ -117,7 +117,7 @@ pub struct Gain {
     pub total_xp: i64,
     pub levels: i64,
     pub top: Vec<(String, i64)>,
-    /// Set when the start snapshot is later than the window start (AltDeck wasn't running).
+    /// Set when the start snapshot is later than the window start (Shahid Raza Official wasn't running).
     pub since: Option<i64>,
     pub missing: bool,
 }
@@ -178,19 +178,19 @@ pub async fn post_discord(
     for g in gains {
         grand += g.total_xp;
         let value = if g.missing {
-            "No stats yet (not on the hiscores, or AltDeck wasn't running).".to_string()
+            "No stats yet (not on the hiscores, or Shahid Raza Official wasn't running).".to_string()
         } else if g.total_xp == 0 {
             "No XP gained".to_string()
         } else {
             let top = g.top.iter().take(5).map(|(n, x)| format!("{n} +{}", fmt_xp(*x))).collect::<Vec<_>>().join(" · ");
             let lv = if g.levels > 0 { format!(" · {} level{}", g.levels, if g.levels == 1 { "" } else { "s" }) } else { String::new() };
-            let since = g.since.map(|t| format!("\n_since {} (AltDeck started late)_", fmt_time(t))).unwrap_or_default();
+            let since = g.since.map(|t| format!("\n_since {} (Shahid Raza Official started late)_", fmt_time(t))).unwrap_or_default();
             format!("**+{} XP**{lv}\n{top}{since}", fmt_xp(g.total_xp))
         };
         fields.push(serde_json::json!({ "name": g.name, "value": value, "inline": false }));
     }
     let body = serde_json::json!({
-        "username": "AltDeck",
+        "username": "Shahid Raza Official",
         "embeds": [{
             "title": title,
             "description": format!(
@@ -202,7 +202,7 @@ pub async fn post_discord(
             ),
             "color": 0xF5B544,
             "fields": fields.into_iter().take(25).collect::<Vec<_>>(),
-            "footer": { "text": "AltDeck · OSRS hiscores" },
+            "footer": { "text": "Shahid Raza Official · OSRS hiscores" },
             "timestamp": end.to_rfc3339(),
         }]
     });

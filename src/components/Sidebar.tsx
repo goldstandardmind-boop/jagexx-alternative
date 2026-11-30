@@ -81,7 +81,7 @@ export default function Sidebar(p: Props) {
 
               {confirmRemove === a.id && (
                 <div className="confirm">
-                  <span>Remove this account from AltDeck?</span>
+                  <span>Remove this account from Shahid Raza Official?</span>
                   <button className="btn ghost" onClick={() => setConfirmRemove(null)}>Cancel</button>
                   <button className="btn danger" onClick={() => { setConfirmRemove(null); p.onRemove(a.id); }}>Remove</button>
                 </div>

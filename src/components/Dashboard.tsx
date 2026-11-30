@@ -52,7 +52,7 @@ export default function Dashboard({ selected }: { selected: { account: Account; 
     return (
       <section className="dashboard">
         <div className="panel welcome">
-          <h1>Welcome to AltDeck</h1>
+          <h1>Welcome to Shahid Raza Official</h1>
           <p>Add a Jagex account on the left. Your characters show up here with their stats, and you can launch any of them in one click.</p>
         </div>
       </section>

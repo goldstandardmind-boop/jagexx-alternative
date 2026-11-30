@@ -436,14 +436,14 @@ pub fn run() {
             let data = app.path().app_data_dir()?;
             let _ = std::fs::create_dir_all(&data);
             let _ = LOG_PATH.set(data.join("altdeck.log"));
-            log(concat!("AltDeck ", env!("CARGO_PKG_VERSION"), " started"));
+            log(concat!("Shahid Raza Official ", env!("CARGO_PKG_VERSION"), " started"));
             let store_path = data.join("store.bin");
             let state = AppState {
                 store: Mutex::new(Store::load(&store_path)),
                 store_path,
                 profiles_dir: data.join("profiles"),
                 http: reqwest::Client::builder()
-                    .user_agent(concat!("AltDeck/", env!("CARGO_PKG_VERSION")))
+                    .user_agent(concat!("OSRSLauncher/", env!("CARGO_PKG_VERSION")))
                     .timeout(Duration::from_secs(20))
                     .build()?,
                 auth_lock: tokio::sync::Mutex::new(()),
@@ -484,5 +484,5 @@ pub fn run() {
             send_report_now
         ])
         .run(tauri::generate_context!())
-        .expect("error while running AltDeck");
+        .expect("error while running Shahid Raza Official");
 }

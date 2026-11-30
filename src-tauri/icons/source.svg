@@ -3,5 +3,5 @@
   <rect x="16" y="16" width="480" height="480" rx="110" fill="#1b1d22"/>
   <rect x="120" y="150" width="240" height="300" rx="28" fill="#2a2d34" transform="rotate(-10 240 300)"/>
   <rect x="150" y="110" width="240" height="300" rx="28" fill="url(#g)"/>
-  <path d="M215 330 L270 170 L325 330 M235 275 H305" stroke="#1b1d22" stroke-width="30" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M322 178 C305 158 285 152 265 152 C232 152 212 170 212 196 C212 252 328 236 328 292 C328 322 302 340 268 340 C240 340 216 328 204 306" stroke="#1b1d22" stroke-width="30" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

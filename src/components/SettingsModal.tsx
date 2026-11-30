@@ -30,7 +30,7 @@ export default function SettingsModal(p: Props) {
           <button className="icon-btn" onClick={p.onClose}><X size={16} /></button>
         </div>
         <h4>Game client locations</h4>
-        <p className="muted">AltDeck looks in the usual install folders. Pick the .exe yourself if a client is somewhere else.</p>
+        <p className="muted">Shahid Raza Official looks in the usual install folders. Pick the .exe yourself if a client is somewhere else.</p>
         <div className="paths">
           {p.clients.map((c) => (
             <div key={c.key} className="path-row">
@@ -50,7 +50,7 @@ export default function SettingsModal(p: Props) {
         <DiscordReports settings={p.settings} onState={p.onState} />
         <h4>Staying signed in</h4>
         <p className="muted">
-          Your Jagex tokens are encrypted with your Windows login and stored only on this PC. While AltDeck is
+          Your Jagex tokens are encrypted with your Windows login and stored only on this PC. While Shahid Raza Official is
           running it renews them every few hours, so you stay signed in. If it hasn't run for a long time, Jagex
           may ask you to sign in again.
         </p>
