@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 const SNAPSHOT_EVERY_SECS: i64 = 15 * 60;
 const KEEP_SECS: i64 = 4 * 24 * 60 * 60;
 /// Still send a report this long after the window ended (e.g. the PC was asleep).
-const LATE_GRACE_SECS: i64 = 2 * 60 * 60;
+pub const LATE_GRACE_SECS: i64 = 2 * 60 * 60;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Snap {
