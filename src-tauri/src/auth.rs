@@ -73,6 +73,7 @@ fn fragment_param(url: &Url, key: &str) -> Option<String> {
 
 /// How the sign-in window behaves.
 #[derive(Clone, Copy)]
+#[allow(dead_code)]
 enum Show {
     /// Visible from the start (normal login).
     Now,
@@ -322,8 +323,17 @@ pub async fn fetch_characters(http: &reqwest::Client, session_id: &str) -> Resul
         .collect())
 }
 
-/// Full interactive sign-in. Returns a new account ready to play.
-pub async fn login(app: &AppHandle, http: &reqwest::Client, local_id: String, profile: PathBuf) -> Result<Account, String> {
+/// A sign-in started in the user's own browser, waiting for the pasted link.
+#[derive(Clone)]
+pub struct PendingLogin {
+    pub verifier: String,
+    pub state: String,
+}
+
+/// Opens the Jagex login in the user's default browser (Chrome passes Cloudflare
+/// where the built-in window may not). Returns what is needed to finish it.
+pub fn start_browser_login(app: &AppHandle) -> Result<PendingLogin, String> {
+    use tauri_plugin_opener::OpenerExt;
     let (verifier, challenge) = pkce_pair();
     let state = random_string(32);
     let mut url = Url::parse(AUTH_URL).unwrap();
@@ -339,20 +349,31 @@ pub async fn login(app: &AppHandle, http: &reqwest::Client, local_id: String, pr
         .append_pair("prompt", "login")
         .append_pair("scope", LOGIN_SCOPES)
         .append_pair("state", &state);
+    crate::log("opening browser for login");
+    app.opener()
+        .open_url(url.as_str(), None::<&str>)
+        .map_err(|e| format!("Could not open your browser: {e}"))?;
+    Ok(PendingLogin { verifier, state })
+}
 
-    let done = browser_flow(
-        app,
-        profile.clone(),
-        url,
-        Arc::new(|u: &Url| u.host_str() == Some("secure.runescape.com") && u.path().contains("launcher-redirect")),
-        Show::Now,
-    )
-    .await?;
-
-    if query_param(&done, "state").as_deref() != Some(state.as_str()) {
-        return Err("Login state mismatch, please try again".into());
+/// Finishes a browser sign-in from the link the user pasted (the
+/// secure.runescape.com/m=weblogin/launcher-redirect?code=... address).
+/// `paste_rx` receives a pasted consent link if the automatic catch fails.
+pub async fn finish_browser_login(
+    app: &AppHandle,
+    http: &reqwest::Client,
+    pending: PendingLogin,
+    pasted: &str,
+    local_id: String,
+    paste_rx: tokio::sync::oneshot::Receiver<String>,
+) -> Result<Account, String> {
+    let link = Url::parse(pasted.trim())
+        .map_err(|_| "That doesn't look like a link. Copy the whole address from your browser's address bar.".to_string())?;
+    let code = query_param(&link, "code")
+        .ok_or("That link has no login code in it. Copy the address of the page you land on after signing in.")?;
+    if query_param(&link, "state").as_deref() != Some(pending.state.as_str()) {
+        return Err("That link is from an older sign-in. Click Add Jagex Account and try again.".into());
     }
-    let code = query_param(&done, "code").ok_or("Login returned no code")?;
 
     let mut tokens = Tokens::default();
     post_token(
@@ -361,19 +382,22 @@ pub async fn login(app: &AppHandle, http: &reqwest::Client, local_id: String, pr
             ("grant_type", "authorization_code"),
             ("client_id", LAUNCHER_CLIENT_ID),
             ("code", &code),
-            ("code_verifier", &verifier),
+            ("code_verifier", &pending.verifier),
             ("redirect_uri", LAUNCHER_REDIRECT),
         ],
     )
-    .await?
+    .await
+    .map_err(|e| if e == NEEDS_LOGIN { "Jagex rejected that link (it may have expired). Please sign in again.".into() } else { e })?
     .apply(&mut tokens);
+    crate::log("login code exchanged");
 
     let id_token = tokens.id_token.clone().ok_or("Login returned no id token")?;
     let sub = jwt_claim(&id_token, "sub").unwrap_or_else(|| local_id.clone());
 
-    let consent_token = consent(app, profile, &id_token, Show::AfterDelay(Duration::from_secs(15))).await?;
+    let consent_token = consent_in_browser(app, &id_token, Some(paste_rx)).await?;
     let session = create_session(http, &consent_token).await?;
     let characters = fetch_characters(http, &session).await?;
+    crate::log(&format!("signed in, {} character(s)", characters.len()));
     tokens.consent_id_token = Some(consent_token);
     tokens.session_id = Some(session);
 
@@ -383,6 +407,60 @@ pub async fn login(app: &AppHandle, http: &reqwest::Client, local_id: String, pr
         .unwrap_or_else(|| "Jagex account".into());
 
     Ok(Account { id: local_id, sub, label, characters, tokens, needs_login: false, last_ok: now() })
+}
+
+/// The consent step in the user's browser. Jagex redirects to http://localhost,
+/// which a tiny local server catches automatically. If that can't work (port 80
+/// in use), the user can paste the localhost address instead via `paste_rx`.
+pub async fn consent_in_browser(app: &AppHandle, id_token: &str, paste_rx: Option<tokio::sync::oneshot::Receiver<String>>) -> Result<String, String> {
+    use tauri_plugin_opener::OpenerExt;
+    let state = random_string(32);
+    let nonce = random_string(48);
+    let mut url = Url::parse(AUTH_URL).unwrap();
+    url.query_pairs_mut()
+        .append_pair("id_token_hint", id_token)
+        .append_pair("nonce", &nonce)
+        .append_pair("prompt", "consent")
+        .append_pair("redirect_uri", CONSENT_REDIRECT)
+        .append_pair("response_type", "id_token code")
+        .append_pair("state", &state)
+        .append_pair("client_id", CONSENT_CLIENT_ID)
+        .append_pair("scope", "openid offline");
+
+    let (srv_tx, srv_rx) = tokio::sync::oneshot::channel::<String>();
+    let server = crate::callback::start(srv_tx).await;
+    if let Err(e) = &server {
+        crate::log(&format!("local callback server unavailable: {e}"));
+    }
+    app.opener()
+        .open_url(url.as_str(), None::<&str>)
+        .map_err(|e| format!("Could not open your browser: {e}"))?;
+    crate::log("opened browser for consent");
+
+    let pasted = async move {
+        match paste_rx {
+            Some(rx) => rx.await.ok(),
+            None => std::future::pending().await,
+        }
+    };
+    let got = tokio::select! {
+        r = srv_rx => r.ok(),
+        p = pasted => p,
+        _ = tokio::time::sleep(Duration::from_secs(300)) => None,
+    };
+    if let Ok(handle) = server {
+        handle.abort();
+    }
+    let got = got.ok_or("Timed out waiting for the Jagex page in your browser. Please try again.")?;
+    let done = Url::parse(got.trim()).map_err(|_| "That doesn't look like a link.".to_string())?;
+
+    let got_state = fragment_param(&done, "state").or_else(|| query_param(&done, "state"));
+    if got_state.as_deref() != Some(state.as_str()) {
+        return Err("Consent link didn't match. Please try again.".into());
+    }
+    fragment_param(&done, "id_token")
+        .or_else(|| query_param(&done, "id_token"))
+        .ok_or_else(|| "The Jagex page returned no id token".into())
 }
 
 /// Makes sure the account has a working game session, trying the cheapest fix first:
@@ -418,8 +496,13 @@ pub async fn ensure_session(app: &AppHandle, http: &reqwest::Client, acc: &mut A
         return Err(e);
     }
     let id_token = acc.tokens.id_token.clone().ok_or(NEEDS_LOGIN)?;
-    let show = if interactive { Show::AfterDelay(Duration::from_secs(15)) } else { Show::Never(Duration::from_secs(30)) };
-    let ct = consent(app, profile, &id_token, show).await?;
+    // Try silently in a hidden window first; if Jagex/Cloudflare needs the user,
+    // finish in their browser (only when they pressed Play, never in the background).
+    let ct = match consent(app, profile, &id_token, Show::Never(Duration::from_secs(25))).await {
+        Ok(ct) => ct,
+        Err(e) if !interactive => return Err(e),
+        Err(_) => consent_in_browser(app, &id_token, None).await?,
+    };
     let sid = create_session(http, &ct).await?;
     acc.characters = fetch_characters(http, &sid).await?;
     acc.tokens.consent_id_token = Some(ct);

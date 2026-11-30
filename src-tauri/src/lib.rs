@@ -1,4 +1,5 @@
 mod auth;
+mod callback;
 mod clients;
 mod crypto;
 mod stats;
@@ -34,6 +35,8 @@ struct AppState {
     /// Only one login/refresh at a time: refresh tokens rotate, and two
     /// refreshes racing with the same token can get it revoked.
     auth_lock: tokio::sync::Mutex<()>,
+    pending: Mutex<Option<(auth::PendingLogin, Option<String>)>>,
+    consent_paste: Mutex<Option<tokio::sync::oneshot::Sender<String>>>,
 }
 
 impl AppState {
@@ -96,44 +99,60 @@ fn get_state(state: State<'_, AppState>) -> StateView {
     view(&state)
 }
 
+/// Step 1 of browser sign-in: opens the Jagex login in the user's browser.
+/// `relogin_id` is set when signing an existing account in again.
 #[tauri::command]
-async fn add_account(app: AppHandle, state: State<'_, AppState>) -> Result<StateView, String> {
+fn browser_login_start(app: AppHandle, state: State<'_, AppState>, relogin_id: Option<String>) -> Result<(), String> {
+    let pending = auth::start_browser_login(&app)?;
+    *state.pending.lock().unwrap() = Some((pending, relogin_id));
+    Ok(())
+}
+
+/// Step 2: the user pasted the link from the browser's address bar.
+#[tauri::command]
+async fn browser_login_finish(app: AppHandle, state: State<'_, AppState>, link: String) -> Result<StateView, String> {
+    let (pending, relogin_id) = state.pending.lock().unwrap().clone().ok_or("Click Add Jagex Account first.")?;
     let _guard = state.auth_lock.lock().await;
-    let id = uuid::Uuid::new_v4().simple().to_string();
-    let profile = state.profile(&id);
-    let result = auth::login(&app, &state.http, id, profile.clone()).await;
-    let acc = match result {
-        Ok(a) => a,
-        Err(e) => {
-            log(&format!("add account failed: {e}"));
-            let _ = std::fs::remove_dir_all(&profile);
-            return Err(e);
-        }
-    };
+    let (paste_tx, paste_rx) = tokio::sync::oneshot::channel();
+    *state.consent_paste.lock().unwrap() = Some(paste_tx);
+
+    let id = relogin_id.clone().unwrap_or_else(|| uuid::Uuid::new_v4().simple().to_string());
+    let result = auth::finish_browser_login(&app, &state.http, pending, &link, id, paste_rx).await;
+    *state.consent_paste.lock().unwrap() = None;
+    let acc = result.map_err(|e| {
+        log(&format!("browser sign-in failed: {e}"));
+        e
+    })?;
+    *state.pending.lock().unwrap() = None;
+
     {
         let mut s = state.store.lock().unwrap();
-        // Same Jagex account added twice: replace the old entry.
-        if let Some(old) = s.accounts.iter_mut().find(|a| a.sub == acc.sub) {
-            let old_profile = state.profiles_dir.join(&old.id);
-            let label = old.label.clone();
-            *old = Account { label, ..acc };
-            let _ = std::fs::remove_dir_all(old_profile);
-        } else {
-            s.accounts.push(acc);
+        let existing = s.accounts.iter_mut().find(|a| Some(&a.id) == relogin_id.as_ref() || a.sub == acc.sub);
+        match existing {
+            Some(old) => {
+                let label = old.label.clone();
+                let keep_id = old.id.clone();
+                *old = Account { label, id: keep_id, ..acc };
+            }
+            None => s.accounts.push(acc),
         }
     }
     state.save();
     Ok(view(&state))
 }
 
+/// Fallback for step 3: the user pasted the http://localhost/... address.
 #[tauri::command]
-async fn relogin_account(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<StateView, String> {
-    let _guard = state.auth_lock.lock().await;
-    let old = state.account(&id)?;
-    let fresh = auth::login(&app, &state.http, id.clone(), state.profile(&id)).await?;
-    state.put_account(Account { label: old.label, ..fresh });
-    state.save();
-    Ok(view(&state))
+fn submit_consent_link(state: State<'_, AppState>, link: String) -> Result<(), String> {
+    let tx = state.consent_paste.lock().unwrap().take().ok_or("Not waiting for that link right now.")?;
+    tx.send(link).map_err(|_| "Sign-in already finished.".to_string())
+}
+
+#[tauri::command]
+fn browser_login_cancel(state: State<'_, AppState>) {
+    *state.pending.lock().unwrap() = None;
+    // Dropping the sender ends a waiting finish step.
+    *state.consent_paste.lock().unwrap() = None;
 }
 
 #[tauri::command]
@@ -279,6 +298,8 @@ pub fn run() {
                     .timeout(Duration::from_secs(20))
                     .build()?,
                 auth_lock: tokio::sync::Mutex::new(()),
+                pending: Mutex::new(None),
+                consent_paste: Mutex::new(None),
             };
             app.manage(state);
             let handle = app.handle().clone();
@@ -291,8 +312,10 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_state,
-            add_account,
-            relogin_account,
+            browser_login_start,
+            browser_login_finish,
+            submit_consent_link,
+            browser_login_cancel,
             remove_account,
             rename_account,
             check_account,

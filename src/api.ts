@@ -57,8 +57,10 @@ export interface Hiscores {
 
 export const api = {
   getState: () => invoke<AppState>("get_state"),
-  addAccount: () => invoke<AppState>("add_account"),
-  reloginAccount: (id: string) => invoke<AppState>("relogin_account", { id }),
+  browserLoginStart: (reloginId: string | null) => invoke<void>("browser_login_start", { reloginId }),
+  browserLoginFinish: (link: string) => invoke<AppState>("browser_login_finish", { link }),
+  submitConsentLink: (link: string) => invoke<void>("submit_consent_link", { link }),
+  browserLoginCancel: () => invoke<void>("browser_login_cancel"),
   removeAccount: (id: string) => invoke<AppState>("remove_account", { id }),
   renameAccount: (id: string, label: string) => invoke<AppState>("rename_account", { id, label }),
   checkAccount: (id: string) => invoke<AppState>("check_account", { id }),

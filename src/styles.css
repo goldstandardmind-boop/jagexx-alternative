@@ -183,3 +183,16 @@ a { color: var(--accent); cursor: pointer; }
 @keyframes spin { to { transform: rotate(360deg); } }
 ::-webkit-scrollbar { width: 8px; }
 ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+/* Sign-in dialog */
+.login-modal { width: min(560px, calc(100vw - 32px)); }
+.steps { margin: 14px 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.link-input { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel-2); outline: none; font-size: 12px; user-select: text; }
+.link-input:focus { border-color: var(--accent); }
+.modal-actions { display: flex; justify-content: space-between; gap: 8px; margin-top: 14px; }
+.error-text { color: var(--red); font-size: 13px; margin: 10px 0 0; user-select: text; }
+.waiting { display: flex; align-items: center; gap: 14px; margin: 18px 0; font-size: 13px; }
+.waiting p { margin: 0; }
+.spinner { width: 26px; height: 26px; flex: none; border-radius: 50%; border: 3px solid var(--border); border-top-color: var(--accent); animation: spin 0.9s linear infinite; }
+.fallback summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+.fallback .row { display: flex; gap: 8px; }

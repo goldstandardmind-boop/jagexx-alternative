@@ -7,6 +7,7 @@ import Sidebar from "./components/Sidebar";
 import Dashboard from "./components/Dashboard";
 import ClientPanel from "./components/ClientPanel";
 import SettingsModal from "./components/SettingsModal";
+import LoginModal from "./components/LoginModal";
 
 export type Busy = null | "adding" | "launching" | `checking:${string}` | `relogin:${string}`;
 
@@ -15,6 +16,8 @@ export default function App() {
   const [busy, setBusy] = useState<Busy>(null);
   const [toast, setToast] = useState<{ kind: "error" | "ok"; text: string } | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  /** Open sign-in dialog: { id: null } adds a new account, { id } signs one in again. */
+  const [login, setLogin] = useState<{ id: string | null } | null>(null);
 
   const refresh = useCallback(() => api.getState().then(setState).catch(() => {}), []);
 
@@ -98,8 +101,8 @@ export default function App() {
           selectedId={selected?.character.accountId ?? null}
           busy={busy}
           onSelect={selectCharacter}
-          onAdd={() => run("adding", api.addAccount, "Account added")}
-          onRelogin={(id) => run(`relogin:${id}`, () => api.reloginAccount(id), "Signed in again")}
+          onAdd={() => setLogin({ id: null })}
+          onRelogin={(id) => setLogin({ id })}
           onCheck={(id) => run(`checking:${id}`, () => api.checkAccount(id), "Session is valid")}
           onRename={(id, label) => run(null, () => api.renameAccount(id, label))}
           onRemove={(id) => run(null, () => api.removeAccount(id), "Account removed")}
@@ -131,6 +134,17 @@ export default function App() {
         <a onClick={() => openUrl("https://wiseoldman.net")}>Wise Old Man</a>
       </footer>
       {toast && <div className={`toast ${toast.kind}`} onClick={() => setToast(null)}>{toast.text}</div>}
+      {login && (
+        <LoginModal
+          reloginId={login.id}
+          onClose={() => setLogin(null)}
+          onDone={(s) => {
+            setState(s);
+            setLogin(null);
+            setToast({ kind: "ok", text: login.id ? "Signed in again" : "Account added" });
+          }}
+        />
+      )}
       {showSettings && (
         <SettingsModal
           clients={state.clients}
