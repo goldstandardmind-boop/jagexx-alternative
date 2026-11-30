@@ -323,7 +323,7 @@ async fn send_report(state: &AppState, webhook: &str, title: &str, worker: &str,
             .iter()
             .map(|n| match fresh.get(n) {
                 Some(end_snap) => reports::compute(&h, n, start.timestamp(), end_snap),
-                None => reports::Gain { name: n.clone(), total_xp: 0, levels: 0, top: vec![], since: None, missing: true },
+                None => reports::Gain::missing(n),
             })
             .collect()
     };
